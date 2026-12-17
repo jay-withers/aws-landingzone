@@ -57,7 +57,9 @@ works, hand it the same short-lived ones:
 eval "$(aws configure export-credentials --format env)"
 ```
 
-Later changes need only a sign-in and `make apply`.
+Later changes need a sign-in, `make apply` and the same email address. The plan
+hides it, so a typo would quietly redirect the budget's emails: if a plan
+changes the budget and you didn't, stop.
 
 ## Adding a repository
 

@@ -46,8 +46,13 @@ run "pipeline_roles_always_carry_the_boundary" {
   assert {
     condition = alltrue([
       for s in data.aws_iam_policy_document.repo_agent_deploy.statement :
-      length(s.condition) == 1 && one(s.condition).variable == "iam:PermissionsBoundary"
-      if length(setintersection(s.actions, ["iam:CreateRole", "iam:PutRolePolicy", "iam:PutRolePermissionsBoundary"])) > 0
+      try(
+        one(s.condition).test == "StringEquals"
+        && one(s.condition).variable == "iam:PermissionsBoundary"
+        && one(one(s.condition).values) == aws_iam_policy.repo_agent_boundary.arn,
+        false,
+      )
+      if length(setintersection(s.actions, ["iam:CreateRole", "iam:DeleteRolePolicy", "iam:PutRolePolicy", "iam:PutRolePermissionsBoundary"])) > 0
     ])
     error_message = "a role could be created or granted permissions without the boundary"
   }

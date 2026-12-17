@@ -40,4 +40,9 @@ variable "alert_email_address" {
   description = "Where the budget emails go. Typed in when Terraform asks, or from TF_VAR_alert_email_address; never a committed tfvars, as this repository is public."
   type        = string
   sensitive   = true
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alert_email_address))
+    error_message = "alert_email_address must be an email address."
+  }
 }
