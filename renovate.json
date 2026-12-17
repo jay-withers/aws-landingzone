@@ -11,7 +11,7 @@
         "(^|/)\\.tflint\\.hcl$"
       ],
       "matchStrings": [
-        "plugin \"azurerm\" \\{[^}]*version\\s*=\\s*\"(?<currentValue>[^\"]+)\"[^}]*source\\s*=\\s*\"github\\.com/(?<depName>[^\"]+)\""
+        "plugin \"aws\" \\{[^}]*version\\s*=\\s*\"(?<currentValue>[^\"]+)\"[^}]*source\\s*=\\s*\"github\\.com/(?<depName>[^\"]+)\""
       ],
       "datasourceTemplate": "github-releases"
     }

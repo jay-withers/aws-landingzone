@@ -1,19 +1,9 @@
-output "environment" {
-  description = "The deployment environment passed to the module."
-  value       = var.environment
+output "state_bucket" {
+  description = "Bucket holding every repository's Terraform state."
+  value       = aws_s3_bucket.state.id
 }
 
-output "resource_group_id" {
-  description = "ID of the created resource group."
-  value       = azurerm_resource_group.this.id
-}
-
-output "resource_group_name" {
-  description = "Name of the created resource group."
-  value       = azurerm_resource_group.this.name
-}
-
-output "resource_group_location" {
-  description = "Location of the created resource group."
-  value       = azurerm_resource_group.this.location
+output "repo_agent_deploy_role_arn" {
+  description = "AWS_ROLE_ARN for repo-agent's GitHub environment, set through github-repos."
+  value       = aws_iam_role.repo_agent_deploy.arn
 }
