@@ -1,0 +1,14 @@
+name: ci-pre-commit
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pre-commit:
+    uses: jay-withers/workflows/.github/workflows/pre-commit.yml@7c91e49b876ad0eedc8c2870b5a5865bf425bc8e # v1.45.5
+    with:
+      terraform: true

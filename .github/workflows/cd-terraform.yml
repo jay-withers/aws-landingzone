@@ -1,0 +1,55 @@
+name: cd-terraform
+
+# Applies only on a manual run; a merge just plans and opens a
+# `terraform-pending` issue if there are changes.
+#
+# Dormant until `terraform/backends/dev.hcl` exists. To switch it on:
+#   1. github-repos: add the repo to `state_consumers` (with
+#      `deploy_resource_groups` and `create_resource_groups = true`) and apply.
+#   2. Make `terraform/` a root module and add `terraform/backends/dev.hcl`.
+#   3. Merge, then run this workflow to apply.
+#
+# The identity can only assign roles inside its own resource group(s); grant
+# RBAC to explicit object IDs, never "whoever applies", or every run moves it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "terraform/**"
+      - "mise.toml"
+      - ".github/workflows/cd-terraform.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ready:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: terraform/backends
+      - id: check
+        run: |
+          if [ -f terraform/backends/dev.hcl ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No terraform/backends/dev.hcl yet, so there is nothing to deploy. See the comment at the top of cd-terraform.yml."
+          fi
+
+  apply:
+    needs: ready
+    if: needs.ready.outputs.ready == 'true'
+    permissions:
+      id-token: write
+      contents: read
+      issues: write # the terraform-pending and deploy-failed issues
+    uses: jay-withers/workflows/.github/workflows/terraform-deploy.yml@7c91e49b876ad0eedc8c2870b5a5865bf425bc8e # v1.45.5
+    with:
+      environment: dev
+      apply: ${{ github.event_name == 'workflow_dispatch' }}

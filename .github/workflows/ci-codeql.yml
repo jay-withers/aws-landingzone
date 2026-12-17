@@ -1,0 +1,24 @@
+name: ci-codeql
+
+on:
+  pull_request:
+    branches: [main]
+  # main too: PR alerts are compared against main's results.
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  # The shared workflow declares no permissions, so this is the whole token.
+  codeql:
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    uses: jay-withers/workflows/.github/workflows/codeql.yml@7c91e49b876ad0eedc8c2870b5a5865bf425bc8e # v1.45.5
+    with:
+      languages: '["actions"]'
