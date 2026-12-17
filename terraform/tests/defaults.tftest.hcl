@@ -1,126 +1,111 @@
-mock_provider "azurerm" {}
-
-run "plan_with_defaults" {
-  # apply, not plan: the name's random part is only known after apply.
-  command = apply
-
-  variables {
-    environment = "dev"
-    location    = "uksouth"
+mock_provider "aws" {
+  # Policies are checked for valid JSON, and roles for valid ARNs, even against a mock.
+  mock_data "aws_iam_policy_document" {
+    defaults = { json = "{}" }
   }
 
-  assert {
-    condition     = output.environment == "dev"
-    error_message = "output environment did not match the requested environment"
+  mock_resource "aws_iam_openid_connect_provider" {
+    defaults = { arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com" }
   }
 
-  assert {
-    condition     = azurerm_resource_group.this.location == "uksouth"
-    error_message = "resource group location did not match the requested location"
-  }
-
-  assert {
-    condition     = strcontains(azurerm_resource_group.this.name, "dev")
-    error_message = "resource group name did not include the environment"
-  }
-
-  assert {
-    condition     = azurerm_resource_group.this.tags["environment"] == "dev"
-    error_message = "resource group did not receive the default environment tag"
-  }
-
-  assert {
-    condition     = azurerm_resource_group.this.tags["managed-by"] == "terraform"
-    error_message = "resource group did not receive the default managed-by tag"
+  mock_resource "aws_iam_policy" {
+    defaults = { arn = "arn:aws:iam::123456789012:policy/repoagent-boundary" }
   }
 }
 
-run "resource_group_name_is_rg_environment_and_a_four_character_unique_part" {
-  command = apply
+# A mock provider can't import.
+override_resource {
+  target = aws_s3_bucket.state
+  values = { arn = "arn:aws:s3:::example-tfstate", id = "example-tfstate" }
+}
 
-  variables {
-    environment = "prd"
+variables {
+  account_id          = "123456789012"
+  state_bucket_name   = "example-tfstate"
+  alert_email_address = "alerts@example.com"
+}
+
+run "only_one_github_environment_can_deploy" {
+  assert {
+    condition = alltrue([
+      for c in data.aws_iam_policy_document.repo_agent_trust.statement[0].condition : c.test == "StringEquals"
+    ])
+    error_message = "the trust must match exactly, never by pattern"
   }
 
   assert {
-    condition     = can(regex("^rg-prd-[a-z][a-z0-9]{3}$", azurerm_resource_group.this.name))
-    error_message = "resource group name was not rg-<environment>-<letter + 3 lowercase alphanumerics>: ${azurerm_resource_group.this.name}"
+    condition = one([
+      for c in data.aws_iam_policy_document.repo_agent_trust.statement[0].condition : one(c.values)
+      if endswith(c.variable, ":sub")
+    ]) == "repo:jay-withers@288264678/repo-agent@1376310543:environment:dev"
+    error_message = "the trusted subject is not repo-agent's dev environment"
   }
 }
 
-run "resource_group_name_takes_its_unique_part_from_the_random_strings" {
-  command = apply
-  # Its own state, or earlier runs' random strings would win over the overrides.
-  state_key = "seeded_random"
-
-  variables {
-    environment = "dev"
-  }
-
-  override_resource {
-    target = random_string.first_letter
-    values = { result = "q" }
-  }
-
-  override_resource {
-    target = random_string.main
-    values = { result = "1w2e3r4t5y6u7i8o9p0asdfghjklzxcvbnmqwertyuiopasdfghjklzxcvbn" }
+run "pipeline_roles_always_carry_the_boundary" {
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.repo_agent_deploy.statement :
+      length(s.condition) == 1 && one(s.condition).variable == "iam:PermissionsBoundary"
+      if length(setintersection(s.actions, ["iam:CreateRole", "iam:PutRolePolicy", "iam:PutRolePermissionsBoundary"])) > 0
+    ])
+    error_message = "a role could be created or granted permissions without the boundary"
   }
 
   assert {
-    condition     = azurerm_resource_group.this.name == "rg-dev-q1w2"
-    error_message = "resource group name was not the Azure/naming name_unique formula: ${azurerm_resource_group.this.name}"
+    condition = length(setintersection(
+      flatten([for s in data.aws_iam_policy_document.repo_agent_deploy.statement : tolist(s.actions) if s.effect != "Deny"]),
+      ["iam:DeleteRolePermissionsBoundary", "iam:AttachRolePolicy", "iam:CreatePolicyVersion", "dynamodb:DeleteTable"],
+    )) == 0
+    error_message = "the deploy role has an action it must never have"
   }
 }
 
-run "rejects_unknown_environment" {
+run "deploy_role_cannot_edit_itself" {
+  assert {
+    condition     = !startswith(aws_iam_role.repo_agent_deploy.name, "${local.app}-")
+    error_message = "the deploy role's name matches the roles it may edit"
+  }
+
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.repo_agent_deploy.statement :
+      tolist(s.resources) == tolist(["arn:aws:iam::123456789012:role/repoagent-*"])
+      if anytrue([for a in s.actions : startswith(a, "iam:")])
+    ])
+    error_message = "an IAM action reaches beyond repo-agent's own roles"
+  }
+}
+
+run "state_is_limited_to_its_own_prefix" {
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.repo_agent_deploy.statement :
+      alltrue([for r in s.resources : startswith(r, "arn:aws:s3:::example-tfstate/repo-agent/")])
+      if length(setintersection(s.actions, ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"])) > 0
+    ])
+    error_message = "the deploy role can reach another repository's state"
+  }
+}
+
+run "budget_counts_spending_that_credits_cover" {
+  assert {
+    condition     = aws_budgets_budget.monthly.cost_types[0].include_credit == false
+    error_message = "credits would hide real spending from the budget"
+  }
+
+  assert {
+    condition     = aws_budgets_budget.monthly.limit_amount == "1"
+    error_message = "the budget is not $1"
+  }
+}
+
+run "rejects_a_wildcard_subject" {
   command = plan
 
   variables {
-    environment = "not-a-real-environment"
-    location    = "uksouth"
+    repo_agent_subject = "repo:jay-withers/*:environment:dev"
   }
 
-  expect_failures = [var.environment]
-}
-
-run "uses_default_location_when_unset" {
-  command = apply
-
-  variables {
-    environment = "stg"
-  }
-
-  assert {
-    condition     = azurerm_resource_group.this.location == "westeurope"
-    error_message = "resource group did not fall back to the default location"
-  }
-}
-
-run "custom_tags_merge_with_defaults" {
-  command = apply
-
-  variables {
-    environment = "dev"
-    location    = "uksouth"
-    tags = {
-      managed-by = "pulumi" # overrides the module's default
-      owner      = "platform-team"
-    }
-  }
-
-  assert {
-    condition     = azurerm_resource_group.this.tags["managed-by"] == "pulumi"
-    error_message = "caller-supplied tags did not override the default managed-by tag"
-  }
-
-  assert {
-    condition     = azurerm_resource_group.this.tags["owner"] == "platform-team"
-    error_message = "caller-supplied tags were not applied to the resource group"
-  }
-
-  assert {
-    condition     = azurerm_resource_group.this.tags["environment"] == "dev"
-    error_message = "default environment tag should still be present when not overridden"
-  }
+  expect_failures = [var.repo_agent_subject]
 }

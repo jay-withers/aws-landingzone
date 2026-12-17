@@ -13,9 +13,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    # TODO: re-pin to the released tag's SHA once workflows releases the
-    # validate-only terraform.yml.
     uses: jay-withers/workflows/.github/workflows/terraform.yml@7c91e49b876ad0eedc8c2870b5a5865bf425bc8e # v1.45.5
     with:
-      directories: '["terraform", "terraform/examples/basic"]'
+      directories: '["terraform"]'
       test-directories: '["terraform"]'

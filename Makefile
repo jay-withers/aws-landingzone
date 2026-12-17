@@ -1,14 +1,17 @@
 TF_DIR := terraform
-EXAMPLE_DIR := $(TF_DIR)/examples/basic
-ENV ?= dev
+VARS := -var-file=environments/dev.tfvars
+
+# Both must match the backend in terraform/versions.tf.
+STATE_BUCKET := jaywithers-tfstate
+REGION := eu-west-2
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install lint init fmt validate plan test
+.PHONY: help install lint fmt validate test state-bucket init plan apply
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
-		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
+		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2}'
 
 install: ## Install mise tools and pre-commit hooks (run once after cloning)
 	mise install
@@ -18,18 +21,27 @@ install: ## Install mise tools and pre-commit hooks (run once after cloning)
 lint: ## Run all pre-commit hooks against every file
 	pre-commit run --all-files
 
-init: ## terraform init
-	terraform -chdir=$(TF_DIR) init
-
 fmt: ## terraform fmt -recursive
 	terraform -chdir=$(TF_DIR) fmt -recursive
 
-validate: init ## terraform init + validate
+validate: ## terraform init (no backend) + validate
+	terraform -chdir=$(TF_DIR) init -backend=false -input=false
 	terraform -chdir=$(TF_DIR) validate
 
-plan: ## terraform init + plan against the basic example (set ENV=dev|stg|prd, default dev)
-	terraform -chdir=$(EXAMPLE_DIR) init
-	terraform -chdir=$(EXAMPLE_DIR) plan -var-file=../../environments/$(ENV).tfvars
-
-test: init ## terraform test (mocked azurerm provider — no Azure auth)
+test: ## terraform test (mocked provider, no AWS sign-in)
+	terraform -chdir=$(TF_DIR) init -backend=false -input=false
 	terraform -chdir=$(TF_DIR) test
+
+# Terraform imports it on the first apply and manages it from then on.
+state-bucket: ## Create the state bucket, once per account, before the first init
+	aws s3api create-bucket --bucket $(STATE_BUCKET) --region $(REGION) \
+		--create-bucket-configuration LocationConstraint=$(REGION)
+
+init: ## terraform init against the state bucket (needs aws login)
+	terraform -chdir=$(TF_DIR) init -reconfigure
+
+plan: init ## terraform init + plan (needs aws login)
+	terraform -chdir=$(TF_DIR) plan $(VARS)
+
+apply: init ## terraform init + apply (needs aws login; nothing applies this for you)
+	terraform -chdir=$(TF_DIR) apply $(VARS)
