@@ -12,5 +12,7 @@ locals {
   schedules  = "arn:aws:scheduler:${local.scope}:schedule/default/${local.app}-*"
   alarms     = "arn:aws:cloudwatch:${local.scope}:alarm:${local.app}-*"
   parameters = "arn:aws:ssm:${local.scope}:parameter/${local.app}-*"
-  roles      = "arn:aws:iam::${var.account_id}:role/${local.app}-*"
+  # AWS's own ARNs, so no account ID. repo-agent's own policy names the one model it calls.
+  models = "arn:aws:bedrock:${var.region}::foundation-model/openai.gpt-oss-*"
+  roles  = "arn:aws:iam::${var.account_id}:role/${local.app}-*"
 }

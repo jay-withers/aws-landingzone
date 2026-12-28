@@ -60,6 +60,12 @@ data "aws_iam_policy_document" "repo_agent_boundary" {
   }
 
   statement {
+    sid       = "Triage"
+    actions   = ["bedrock:InvokeModel"]
+    resources = [local.models]
+  }
+
+  statement {
     sid       = "Schedule"
     actions   = ["lambda:InvokeFunction"]
     resources = [local.functions]

@@ -82,6 +82,24 @@ run "deploy_role_cannot_edit_itself" {
   }
 }
 
+run "repo_agent_may_only_call_the_open_weight_models_in_this_region" {
+  assert {
+    condition = one([
+      for s in data.aws_iam_policy_document.repo_agent_boundary.statement : s
+      if anytrue([for a in s.actions : startswith(a, "bedrock:")])
+    ]).actions == toset(["bedrock:InvokeModel"])
+    error_message = "repo-agent may do more on Bedrock than call a model"
+  }
+
+  assert {
+    condition = one([
+      for s in data.aws_iam_policy_document.repo_agent_boundary.statement : s
+      if anytrue([for a in s.actions : startswith(a, "bedrock:")])
+    ]).resources == toset(["arn:aws:bedrock:eu-west-2::foundation-model/openai.gpt-oss-*"])
+    error_message = "repo-agent may call a dearer model, or one in another region"
+  }
+}
+
 run "state_is_limited_to_its_own_prefix" {
   assert {
     condition = alltrue([
